@@ -1,706 +1,375 @@
-<div align="center">
+# FlareSolverr
 
-![GSMArena + DXOMark Mobile Specs API](https://placehold.co/1280x320/0d1117/58a6ff?text=GSMArena+%2B+DXOMark+Mobile+Specs+API&font=roboto)
+[![Latest release](https://img.shields.io/github/v/release/FlareSolverr/FlareSolverr)](https://github.com/FlareSolverr/FlareSolverr/releases)
+[![Docker Pulls](https://img.shields.io/docker/pulls/flaresolverr/flaresolverr)](https://hub.docker.com/r/flaresolverr/flaresolverr)
+[![Docker Stars](https://img.shields.io/docker/stars/flaresolverr/flaresolverr)](https://hub.docker.com/r/flaresolverr/flaresolverr)
+[![GitHub issues](https://img.shields.io/github/issues/FlareSolverr/FlareSolverr)](https://github.com/FlareSolverr/FlareSolverr/issues)
+[![GitHub pull requests](https://img.shields.io/github/issues-pr/FlareSolverr/FlareSolverr)](https://github.com/FlareSolverr/FlareSolverr/pulls)
+[![GitHub Repo stars](https://img.shields.io/github/stars/FlareSolverr/FlareSolverr)](https://github.com/FlareSolverr/FlareSolverr)
 
-### The only open-source API that fuses hardware specs, professional camera scores, and categorized camera samples — in a single request.
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/ngosang)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Fastify](https://img.shields.io/badge/Fastify-5.7-000000?logo=fastify)](https://fastify.dev/)
-[![pnpm](https://img.shields.io/badge/pnpm-9.15-F69220?logo=pnpm&logoColor=white)](https://pnpm.io/)
-[![Vercel](https://img.shields.io/badge/Deploy%20on-Vercel-black?logo=vercel)](https://vercel.com/)
+FlareSolverr is a proxy server to bypass Cloudflare and DDoS-GUARD protection.
 
+## How it works
 
-<br/>
+FlareSolverr starts a proxy server, and it waits for user requests in an idle state using few resources.
+When some request arrives, it uses [Selenium](https://www.selenium.dev) with the
+[undetected-chromedriver](https://github.com/ultrafunkamsterdam/undetected-chromedriver)
+to create a web browser (Chrome). It opens the URL with user parameters and waits until the Cloudflare challenge
+is solved (or timeout). The HTML code and the cookies are sent back to the user, and those cookies can be used to
+bypass Cloudflare using other HTTP clients.
 
-[🚀 Deploy Now](#deploy-to-vercel) · [📖 API Reference](#api-reference) · [⚡ Quick Start](#quick-start) · [🐛 Report Bug](../../issues) · [💡 Request Feature](../../issues)
+**NOTE**: Web browsers consume a lot of memory. If you are running FlareSolverr on a machine with few RAM, do not make
+many requests at once. With each request a new browser is launched.
 
-</div>
+It is also possible to use a permanent session. However, if you use sessions, you should make sure to close them as
+soon as you are done using them.
 
----
+## Installation
 
-## Table of Contents
+### Docker
 
-- [Why This API?](#why-this-api)
-- [Features](#features)
-- [Quick Start](#quick-start)
-  - [Deploy to Vercel](#deploy-to-vercel)
-  - [Running Tests](#running-tests)
-- [Environment Variables](#environment-variables)
-- [API Reference](#api-reference)
-  - [Endpoint Overview](#endpoint-overview)
-  - [`/phone` — Full device data ⭐](#phone--full-device-data-in-one-call-)
-  - [`/search` — Device search](#search--device-search)
-  - [`/:slug` — Specs by slug](#slug--specs-by-gsmarena-slug)
-  - [`/brands` — All brands](#brands--all-brands)
-  - [`/brands/:brandSlug` — Phones by brand](#brandsbrandslug--phones-by-brand)
-  - [`/latest` — Latest phones](#latest--latest-phones)
-  - [`/top-by-interest` · `/top-by-fans`](#top-by-interest--top-by-fans--trending-devices)
-  - [`/review/:reviewSlug` — Full review](#reviewreviewslug--full-review)
-  - [`/review/:reviewSlug/camera-samples`](#reviewreviewslugcamera-samples--camera-samples-only)
-  - [`/review/:reviewSlug/images`](#reviewreviewslugimages--in-article-images)
-  - [DXOMark Endpoints](#dxomark-endpoints)
-  - [Cache Behavior](#cache-behavior)
-  - [Error Responses](#error-responses)
-- [Sample JSON Output](#sample-json-output)
-- [Architecture](#architecture)
-- [Project Structure](#project-structure)
-- [Use Cases](#use-cases)
-- [Performance](#performance)
-- [Contributing](#contributing)
-- [Roadmap](#roadmap)
-- [Disclaimer](#%EF%B8%8F-disclaimer)
-- [License](#license)
+It is recommended to install using a Docker container because the project depends on an external browser that is
+already included within the image.
 
----
+Docker images are available in:
 
-## Why This API?
+- GitHub Registry => https://github.com/FlareSolverr/FlareSolverr/pkgs/container/flaresolverr
+- DockerHub => https://hub.docker.com/r/flaresolverr/flaresolverr
 
-Most GSMArena scrapers are **table-only tools** — they grab the spec sheet and stop. They return raw strings like `"200 MP, f/1.7"` with no signal on whether that sensor actually *performs* in the real world.
+Supported architectures are:
 
-This API is different. It answers the question developers actually need to ask:
+| Architecture | Tag          |
+| ------------ | ------------ |
+| x86          | linux/386    |
+| x86-64       | linux/amd64  |
+| ARM32        | linux/arm/v7 |
+| ARM64        | linux/arm64  |
 
-> *"How does this phone's hardware translate into real-world camera performance?"*
+We provide a `docker-compose.yml` configuration file. Clone this repository and execute
+`docker-compose up -d` _(Compose V1)_ or `docker compose up -d` _(Compose V2)_ to start
+the container.
 
-It does this by combining three things no other open-source scraper provides in one call:
+If you prefer the `docker cli` execute the following command:
 
-1. **Full GSMArena specifications** — every field, clean structured JSON
-2. **DXOMark professional scores** — overall, photo, video, zoom, bokeh, selfie, audio, display, battery, with `BEST` values per sub-score
-3. **Intelligently categorized camera samples** — not a flat image dump, but samples sorted by shooting condition and sensor mode (including isolated high-resolution shots vs. standard pixel-binned output)
-
-It also surfaces **official press renders per color variant**, **in-article review images**, and the **GSMArena 3D viewer URL** — everything a comparison app or review site needs in a single request.
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## Features
-
-| Feature | This API | Most others |
-|:---|:---:|:---:|
-| DXOMark overall score | ✅ | ❌ |
-| DXOMark sub-scores (photo, video, zoom, bokeh, selfie…) | ✅ | ❌ |
-| DXOMark `BEST` values per sub-score | ✅ | ❌ |
-| Camera samples by shooting condition | ✅ | ❌ |
-| High-res (200MP) vs. binned sample isolation | ✅ | ❌ |
-| Official press renders per color variant | ✅ | ❌ |
-| GSMArena 3D viewer URL | ✅ | ❌ |
-| Smart search with penalty scoring | ✅ | ❌ |
-| In-memory LRU + Redis two-layer cache | ✅ | ❌ |
-| Full DXOMark review (pros, cons, strengths, weaknesses) | ✅ | ❌ |
-| Latest phones & top-by-interest/fans lists | ✅ | ❌ |
-| Serverless-ready — zero infrastructure | ✅ | ❌ |
-
-
-> **Note:** No public API instance is provided — self-hosting is required to prevent abuse. Follow the [Quick Start](#quick-start) guide to spin up your own instance locally or deploy to Vercel in one click.
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## Quick Start
-
-**Prerequisites:** Node.js 18+ · pnpm
+**Bash**
 
 ```bash
-git clone https://github.com/Sanjeevu-Tarun/gsmarena-dxomark-mobile-specs-api
-cd gsmarena-dxomark-mobile-specs-api
-pnpm install
-pnpm dev
-# → http://localhost:4000
+docker run -d \
+  --name=flaresolverr \
+  -p 127.0.0.1:8191:8191 \
+  -e LOG_LEVEL=info \
+  --restart unless-stopped \
+  ghcr.io/flaresolverr/flaresolverr:latest
 ```
 
-### Deploy to Vercel
+**Command Prompt or Powershell**
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/Sanjeevu-Tarun/gsmarena-dxomark-mobile-specs-api)
+```cmd
+docker run -d --name=flaresolverr -p 127.0.0.1:8191:8191 -e LOG_LEVEL=info --restart unless-stopped ghcr.io/flaresolverr/flaresolverr:latest
+```
 
-Or via CLI:
+If your host OS is Debian, make sure `libseccomp2` version is 2.5.x. You can check the version with `sudo apt-cache policy libseccomp2`
+and update the package with `sudo apt install libseccomp2=2.5.1-1~bpo10+1` or `sudo apt install libseccomp2=2.5.1-1+deb11u1`.
+Remember to restart the Docker daemon and the container after the update.
+
+DO NOT expose FlareSolverr to the internet, as it can be abused.
+
+**Storage & NVMe/SSD Performance Optimization**
+
+By default, on every challenge request, headless browser creates and destroys temporary profile and other relevant data 
+inside `/tmp`. When running inside Docker without a RAM-backed mount, Docker's driver writes these transient files 
+directly to the host storage layer (volume), which can generate significant NVMe/SSD read/write wear over time.
+
+To route all temporary browser profile operations directly to RAM and reduce host disk writes, mount `/tmp` under `tmpfs` in the container.
+
+Add the following `tmpfs` block to your `flaresolverr` service:
+
+```yaml
+services:
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    # ... other settings ...
+    tmpfs:
+      - /tmp:size=256M,mode=1777
+```
+
+If you are using Docker CLI (Docker run) pass `--tmpfs /tmp:size=256M,mode=1777` flag.
+
+**Note on sizing:** size=256M setting acts as a maximum RAM allocation ceiling. Feel free to increase/decrease depending 
+on your FlareSolverr usage. Approx usage is between 10MB - 30MB per request, cleared once the request finishes.
+
+### Precompiled binaries
+
+> **Warning**
+> Precompiled binaries are only available for x64 architecture. For other architectures see Docker images.
+
+This is the recommended way for Windows users.
+
+- Download the [FlareSolverr executable](https://github.com/FlareSolverr/FlareSolverr/releases) from the release's page. It is available for Windows x64 and Linux x64.
+- Execute FlareSolverr binary. In the environment variables section you can find how to change the configuration.
+
+### From source code
+
+> **Warning**
+> Installing from source code only works for x64 architecture. For other architectures see Docker images.
+
+- Install [Python 3.11](https://www.python.org/downloads/).
+- Install [Chrome](https://www.google.com/intl/en_us/chrome/) (all OS) or [Chromium](https://www.chromium.org/getting-involved/download-chromium/) (just Linux, it doesn't work in Windows) web browser.
+- (Only in Linux) Install [Xvfb](https://en.wikipedia.org/wiki/Xvfb) package.
+- (Only in macOS) Install [XQuartz](https://www.xquartz.org/) package.
+- Clone this repository and open a shell in that path.
+- Run `pip install -r requirements.txt` command to install FlareSolverr dependencies.
+- Run `python src/flaresolverr.py` command to start FlareSolverr.
+
+### From source code (FreeBSD/TrueNAS CORE)
+
+- Run `pkg install chromium python313 py311-pip xorg-vfbserver` command to install the required dependencies.
+- Clone this repository and open a shell in that path.
+- Run `python3.11 -m pip install -r requirements.txt` command to install FlareSolverr dependencies.
+- Run `python3.11 src/flaresolverr.py` command to start FlareSolverr.
+
+### Systemd service
+
+We provide an example Systemd unit file `flaresolverr.service` as reference. You have to modify the file to suit your needs: paths, user and environment variables.
+
+## Usage
+
+Example Bash request:
 
 ```bash
-npm install -g vercel
-vercel deploy
+curl -L -X POST 'http://localhost:8191/v1' \
+-H 'Content-Type: application/json' \
+--data-raw '{
+  "cmd": "request.get",
+  "url": "http://www.google.com/",
+  "maxTimeout": 60000
+}'
 ```
 
-`vercel.json` is pre-configured. Zero extra setup required.
+Example Python request:
 
-### Running Tests
+```py
+import requests
 
-```bash
-pnpm test
-```
-
-The test suite covers route handlers, cache layer behavior (`mem` / `redis` / `miss`), search penalty scoring, and DXOMark score parsing. All tests run against a local mock server — no live scraping occurs during CI.
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## Environment Variables
-
-The API runs without any configuration. Redis is optional — without it, only the in-memory LRU layer is active.
-
-| Variable | Required | Description |
-|:---|:---:|:---|
-| `UPSTASH_REDIS_REST_URL` | No | Upstash Redis REST endpoint |
-| `UPSTASH_REDIS_REST_TOKEN` | No | Upstash Redis auth token |
-
-> **Note:** Without Redis, cached data does not survive Vercel cold starts. For production use, a Redis instance is strongly recommended. Get one free at [console.upstash.com](https://console.upstash.com).
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## API Reference
-
-### Endpoint Overview
-
-A quick reference before diving into individual endpoints.
-
-| Method | Endpoint | Description |
-|:---|:---|:---|
-| `GET` | `/phone?name=` | ⭐ Full device data — specs + DXOMark + samples |
-| `GET` | `/search?query=` | Search devices by name |
-| `GET` | `/:slug` | Raw specs by GSMArena slug |
-| `GET` | `/brands` | All brands |
-| `GET` | `/brands/:brandSlug` | All phones for a brand |
-| `GET` | `/latest` | Recently released devices |
-| `GET` | `/top-by-interest` | Trending by interest ranking |
-| `GET` | `/top-by-fans` | Trending by fans ranking |
-| `GET` | `/review/:reviewSlug` | Full review (hero + images + samples + lenses) |
-| `GET` | `/review/:reviewSlug/camera-samples` | Camera samples only, pre-sorted |
-| `GET` | `/review/:reviewSlug/images` | In-article images grouped by heading |
-| `GET` | `/dxomark?name=` | DXOMark scores + categorized samples |
-| `GET` | `/dxomark/review?name=` | Full DXOMark review with `BEST` values |
-| `GET` | `/dxomark/review/samples?name=` | DXOMark sample images only |
-| `GET` | `/dxomark/review/url?url=` | Scrape a specific DXOMark review URL |
-| `GET` | `/dxomark/search?query=` | Search DXOMark directly |
-| `GET` | `/dxomark/url?name=` | Resolve DXOMark URL for a device name |
-
-
-> **Parameter design:** `name=` is used for exact or near-exact device matching (e.g. `/phone`, `/dxomark`) and applies strict penalty scoring to surface the single best result. `query=` is used for open-ended fuzzy searching (e.g. `/search`, `/dxomark/search`) and returns a ranked list of candidates.
-
-All endpoints that accept a `name` or `query` parameter also accept `&nocache=1` to bypass both cache layers and force a fresh scrape.
-
----
-
-### `/phone` — Full device data in one call ⭐
-
-The primary endpoint. Returns specs + camera samples + press renders + DXOMark scores in a single request.
-
-**Query Parameters**
-
-| Parameter | Required | Description |
-|:---|:---:|:---|
-| `name` | Yes | Device name (URL-encoded, e.g. `samsung+galaxy+s25+ultra`) |
-| `nocache` | No | Set to `1` to skip both cache layers and force a live scrape |
-
-```bash
-GET http://localhost:4000/phone?name=samsung+galaxy+s25+ultra
-GET http://localhost:4000/phone?name=pixel+9+pro&nocache=1
-```
-
-**Response shape:**
-
-```jsonc
-{
-  "status": true,
-  "matched": "Samsung Galaxy S25 Ultra",
-  "_cache": "redis",           // "mem" | "redis" | "miss" — which layer served this response
-  "_cameraFound": true,
-  "data": {
-    "model": "...",
-    "release_date": "...",
-    "dimensions": "...",
-    "os": "...",
-    "storage": "...",
-    "review_url": "https://www.gsmarena.com/...",
-    "hdImageUrl": "https://fdn.gsmarena.com/imgroot/...",   // full-res review hero
-    "specifications": { "Platform": { "Chipset": "..." }, ... },
-    "device_images": [{ "color": "Titanium Black", "url": "..." }],
-    "colorVariants": [{ "colorName": "...", "imageUrl": "...", "isDefault": true }],
-    "officialImages": ["https://fdn2.gsmarena.com/vv/pics/..."],  // all press renders
-    "picturesPageUrl": "https://www.gsmarena.com/...-pictures-NNNNN.php",
-    "cameraSamples": [
-      {
-        "label": "Zoom — 5x",
-        "images": [{ "category": "Zoom — 5x", "url": "...", "caption": "115mm, f/2.9, ISO 50, 1/466s" }]
-      }
-    ],
-    "lensDetails": [{ "role": "Wide (main)", "detail": "50MP, f/1.7, OIS, 4K@120fps" }]
-  }
+url = "http://localhost:8191/v1"
+headers = {"Content-Type": "application/json"}
+data = {
+    "cmd": "request.get",
+    "url": "http://www.google.com/",
+    "maxTimeout": 60000
 }
+response = requests.post(url, headers=headers, json=data)
+print(response.text)
 ```
 
----
+Example PowerShell request:
 
-### `/search` — Device search
+```ps1
+$body = @{
+    cmd = "request.get"
+    url = "http://www.google.com/"
+    maxTimeout = 60000
+} | ConvertTo-Json
 
-**Query Parameters**
-
-| Parameter | Required | Description |
-|:---|:---:|:---|
-| `query` | Yes | Search term (URL-encoded) |
-
-```bash
-GET http://localhost:4000/search?query=pixel+9+pro
+irm -UseBasicParsing 'http://localhost:8191/v1' -Headers @{"Content-Type"="application/json"} -Method Post -Body $body
 ```
 
-Uses penalty scoring so `pixel 9` doesn't bleed into `pixel 9 pro` results. Returns name, slug, image URLs, and detail URL.
+### Commands
 
----
+#### + `sessions.create`
 
-### `/:slug` — Specs by GSMArena slug
+This will launch a new browser instance which will retain cookies until you destroy it with `sessions.destroy`.
+This comes in handy, so you don't have to keep solving challenges over and over and you won't need to keep sending
+cookies for the browser to use.
 
-```bash
-GET http://localhost:4000/samsung_galaxy_s25_ultra-12311
-```
+This also speeds up the requests since it won't have to launch a new browser instance for every request.
 
-Returns raw GSMArena specifications + color images + review URL for a known slug. Obtain the slug from `/search`.
+| Parameter | Notes                                                                                                                                                                                                                                                                                                             |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| session   | Optional. The session ID that you want to be assigned to the instance. If isn't set a random UUID will be assigned.                                                                                                                                                                                               |
+| proxy     | Optional, default disabled. Eg: `"proxy": {"url": "http://127.0.0.1:8888"}`. You must include the proxy schema in the URL: `http://`, `socks4://` or `socks5://`. Authorization (username/password) is supported. Eg: `"proxy": {"url": "http://127.0.0.1:8888", "username": "testuser", "password": "testpass"}` |
 
----
+#### + `sessions.list`
 
-### `/brands` — All brands
+Returns a list of all the active sessions. More for debugging if you are curious to see how many sessions are running.
+You should always make sure to properly close each session when you are done using them as too many may slow your
+computer down.
 
-```bash
-GET http://localhost:4000/brands
-```
-
-Returns all brands with their slugs, brand IDs, device counts, and detail URLs.
-
----
-
-### `/brands/:brandSlug` — Phones by brand
-
-```bash
-GET http://localhost:4000/brands/samsung-phones-9
-GET http://localhost:4000/brands/apple
-```
-
-Returns all phones for a brand. Accepts either a full brand slug (`samsung-phones-9`) or just the brand name (`apple`).
-
----
-
-### `/latest` — Latest phones
-
-```bash
-GET http://localhost:4000/latest
-```
-
-Returns GSMArena's list of recently released devices.
-
----
-
-### `/top-by-interest` · `/top-by-fans` — Trending devices
-
-```bash
-GET http://localhost:4000/top-by-interest
-GET http://localhost:4000/top-by-fans
-```
-
-Returns GSMArena's current popularity rankings.
-
----
-
-### `/review/:reviewSlug` — Full review
-
-```bash
-GET http://localhost:4000/review/samsung_galaxy_s25_ultra-review-2631
-```
-
-Returns hero images, all in-article images grouped by section heading, camera sample tabs, and parsed lens details.
-
----
-
-### `/review/:reviewSlug/camera-samples` — Camera samples only
-
-```bash
-GET http://localhost:4000/review/samsung_galaxy_s25_ultra-review-2631/camera-samples
-```
-
-Returns only the camera sample tabs, pre-sorted into: `Main Camera`, `Night / Low Light`, `Zoom`, `Selfie`, `Ultra-Wide`, `Portrait`, `Macro`, `Video`, `Indoor`.
-
----
-
-### `/review/:reviewSlug/images` — In-article images
-
-```bash
-GET http://localhost:4000/review/samsung_galaxy_s25_ultra-review-2631/images
-```
-
-Returns all images embedded in the review article, grouped by their nearest heading.
-
----
-
-### DXOMark Endpoints
-
-#### `/dxomark` — Scores + categorized samples
-
-**Query Parameters**
-
-| Parameter | Required | Description |
-|:---|:---:|:---|
-| `name` | Yes | Device name (URL-encoded) |
-| `nocache` | No | Set to `1` to bypass cache |
-
-```bash
-GET http://localhost:4000/dxomark?name=samsung+galaxy+s25+ultra
-GET http://localhost:4000/dxomark?name=pixel+9+pro&nocache=1
-```
-
-Returns overall score, all sub-scores, pros/cons, ranking, strengths, weaknesses, and categorized camera samples in one response.
-
-#### `/dxomark/review` — Full review with `BEST` values
-
-```bash
-GET http://localhost:4000/dxomark/review?name=samsung+galaxy+s25+ultra
-```
-
-Richer than `/dxomark` — includes all sub-scores with their `BEST` reference value, full methodology breakdown, and sample images.
-
-#### `/dxomark/review/samples` — DXOMark samples only
-
-```bash
-GET http://localhost:4000/dxomark/review/samples?name=samsung+galaxy+s25+ultra
-GET http://localhost:4000/dxomark/review/samples?url=https://www.dxomark.com/samsung-galaxy-s25-ultra-camera-test/
-```
-
-Returns only the `sampleImages` array from the camera review — the fastest way to get all DXOMark test photos grouped by category (Main, Ultra-Wide, Tele, etc.).
-
-#### `/dxomark/review/url` — Scrape a specific DXOMark URL
-
-```bash
-GET http://localhost:4000/dxomark/review/url?url=https://www.dxomark.com/samsung-galaxy-s25-ultra-camera-test/
-```
-
-Scrapes a specific DXOMark camera review page directly. Returns all sub-scores, sample images, and sample count.
-
-#### `/dxomark/search` — Search DXOMark
-
-```bash
-GET http://localhost:4000/dxomark/search?query=pixel+9+pro
-```
-
-Searches DXOMark directly and returns matching device pages with their scores. Useful for discovery before hitting `/dxomark`.
-
-#### `/dxomark/url` — Resolve DXOMark URL for a device
-
-```bash
-GET http://localhost:4000/dxomark/url?name=samsung+galaxy+s25+ultra
-```
-
-Returns the resolved DXOMark camera review URL for a device name without fetching the full review.
-
----
-
-### Cache Behavior
-
-Every response includes a `_cache` field that tells you exactly which layer served it:
-
-| `_cache` value | Meaning |
-|:---|:---|
-| `mem` | Served from in-memory LRU — sub-millisecond, zero network cost |
-| `redis` | Served from Upstash Redis — survives cold starts, ~5–20ms overhead |
-| `miss` | Cache miss — live scrape performed, result now written to both layers |
-
-**Dual-layer strategy:** Layer 1 (in-memory LRU, 300 entries, 30-day TTL) is checked first. On a miss, Layer 2 (Redis via Upstash) is checked next. Only on a full miss does the scraper run. Results are written to both layers simultaneously.
-
-**Transient cache-skip rule:** If a device has a `review_url` but camera samples came back empty — indicating a transient scrape hiccup — the result is deliberately not written to Redis. The next request retries the live scrape rather than caching bad data permanently.
-
-Add `&nocache=1` to any request to bypass both layers and force a fresh scrape. Useful when you know a device's data has changed (e.g. a new review was published).
-
----
-
-### Error Responses
-
-All endpoints return a consistent error envelope. `status` is always `false` on error.
-
-| HTTP Status | When it occurs |
-|:---|:---|
-| `400 Bad Request` | Missing or invalid query parameter (e.g. no `name` supplied) |
-| `404 Not Found` | Device not found on GSMArena or DXOMark above the confidence threshold |
-| `500 Internal Server Error` | Upstream scrape failure or unexpected parser error |
-
-**Sample error payload:**
+Example response:
 
 ```json
 {
-  "status": false,
-  "error": "Device not found",
-  "details": "No GSMArena result matched 'xperia 999 ultra' above the confidence threshold.",
-  "code": 404
+  "sessions": ["session_id_1", "session_id_2", "session_id_3..."]
 }
 ```
 
-> **Debugging a `500`:** The `details` field contains the raw internal error message. Check whether the upstream site structure has changed, then open an issue with the device name and the full `details` value to help with diagnosis.
+#### + `sessions.destroy`
 
-> **Fair use:** This API scrapes publicly accessible pages. Avoid hammering endpoints in tight loops — add reasonable delays between requests in batch workflows. See [Disclaimer](#%EF%B8%8F-disclaimer).
+This will properly shutdown a browser instance and remove all files associated with it to free up resources for a new
+session. When you no longer need to use a session you should make sure to close it.
 
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
+| Parameter | Notes                                         |
+| --------- | --------------------------------------------- |
+| session   | The session ID that you want to be destroyed. |
 
----
+#### + `request.get`
 
-## Sample JSON Output
+| Parameter           | Notes                                                                                                                                                                                                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| url                 | Mandatory                                                                                                                                                                                                                                                                                                                                    |
+| session             | Optional. Will send the request from and existing browser instance. If one is not sent it will create a temporary instance that will be destroyed immediately after the request is completed.                                                                                                                                                |
+| session_ttl_minutes | Optional. FlareSolverr will automatically rotate expired sessions based on the TTL provided in minutes.                                                                                                                                                                                                                                      |
+| maxTimeout          | Optional, default value 60000. Max timeout to solve the challenge in milliseconds.                                                                                                                                                                                                                                                           |
+| cookies             | Optional. Will be used by the headless browser. Eg: `"cookies": [{"name": "cookie1", "value": "value1"}, {"name": "cookie2", "value": "value2"}]`.                                                                                                                                                                                           |
+| returnOnlyCookies   | Optional, default false. Only returns the cookies. Response data, headers and other parts of the response are removed.                                                                                                                                                                                                                       |
+| returnScreenshot    | Optional, default false. Captures a screenshot of the final rendered page after all challenges and waits are completed. The screenshot is returned as a Base64-encoded PNG string in the `screenshot` field of the response.                                                                                                                 |
+| proxy               | Optional, default disabled. Eg: `"proxy": {"url": "http://127.0.0.1:8888"}`. You must include the proxy schema in the URL: `http://`, `socks4://` or `socks5://`. Authorization (username/password) is not supported. (When the `session` parameter is set, the proxy is ignored; a session specific proxy can be set in `sessions.create`.) |
+| waitInSeconds       | Optional, default none. Length to wait in seconds after solving the challenge, and before returning the results. Useful to allow it to load dynamic content.                                                                                                                                                                                 |
+| disableMedia        | Optional, default false. When true FlareSolverr will prevent media resources (images, CSS, and fonts) from being loaded to speed up navigation.                                                                                                                                                                                              |
+| tabs_till_verify    | Optional, default none. Number of times the `Tab` button is needed to be pressed to end up on the turnstile captcha, in order to verify it. After verifying the captcha, the result will be stored in the solution under `turnstile_token`.                                                                                                  |
 
-Real output from `/phone?name=samsung+galaxy+s26+ultra` (abbreviated — the full response includes 14 camera sample categories and the complete `specifications` object):
+> **Warning**
+> If you want to use Cloudflare clearance cookie in your scripts, make sure you use the FlareSolverr User-Agent too. If they don't match you will see the challenge.
 
-<details>
-<summary><strong>Click to expand full JSON response</strong></summary>
+Example response from running the `curl` above:
 
 ```json
 {
-  "status": true,
-  "matched": "Samsung Galaxy S26 Ultra",
-  "_cache": "redis",
-  "_cameraFound": true,
-  "data": {
-    "model": "Samsung Galaxy S26 Ultra",
-    "release_date": "Released 2026, March 06",
-    "dimensions": "214g, 7.9mm thickness",
-    "os": "Android 16, up to 7 major upgrades",
-    "storage": "256GB/512GB/1TB storage, no card slot",
-    "review_url": "https://www.gsmarena.com/samsung_galaxy_s26_ultra-review-2939.php",
-    "hdImageUrl": "https://fdn.gsmarena.com/imgroot/reviews/26/samsung-galaxy-s26-ultra/gsmarena_001.jpg",
-    "specifications": {
-      "Platform": {
-        "Chipset": "Qualcomm SM8850-1-AD Snapdragon 8 Elite Gen 5 (3 nm)",
-        "CPU": "Octa-core (2x4.74 GHz Oryon V3 Phoenix L + 6x3.62 GHz Oryon V3 Phoenix M)",
-        "GPU": "Adreno 840 (1.3GHz)"
-      },
-      "Display": {
-        "Type": "Dynamic LTPO AMOLED 2X, 120Hz, HDR10+, 2600 nits (peak)",
-        "Size": "6.9 inches (~90.7% screen-to-body ratio)",
-        "Resolution": "1440 x 3120 pixels (~500 ppi density)"
-      },
-      "Main Camera": {
-        "Quad": "200 MP, f/1.4, 23mm (wide), 1/1.3\", OIS\n10 MP, f/2.4, 67mm (telephoto), 3x optical zoom\n50 MP, f/2.9, 111mm (periscope telephoto), 5x optical zoom\n50 MP, f/1.9, 120° (ultrawide)",
-        "Video": "8K@24/30fps, 4K@30/60/120fps, 10-bit HDR, HDR10+"
-      }
+  "solution": {
+    "url": "https://www.google.com/?gws_rd=ssl",
+    "status": 200,
+    "headers": {
+      "status": "200",
+      "date": "Thu, 16 Jul 2020 04:15:49 GMT",
+      "expires": "-1",
+      "cache-control": "private, max-age=0",
+      "content-type": "text/html; charset=UTF-8",
+      "strict-transport-security": "max-age=31536000",
+      "p3p": "CP=\"This is not a P3P policy! See g.co/p3phelp for more info.\"",
+      "content-encoding": "br",
+      "server": "gws",
+      "content-length": "61587",
+      "x-xss-protection": "0",
+      "x-frame-options": "SAMEORIGIN",
+      "set-cookie": "1P_JAR=2020-07-16-04; expires=Sat..."
     },
-    "device_images": [
-      { "color": "Titanium Silverblue", "url": "https://fdn2.gsmarena.com/vv/bigpic/samsung-galaxy-s26-ultra.jpg" }
-    ],
-    "colorVariants": [
-      { "colorName": "Titanium Silverblue", "imageUrl": "https://fdn2.gsmarena.com/vv/pics/samsung/...", "isDefault": true },
-      { "colorName": "Titanium Black",      "imageUrl": "https://fdn2.gsmarena.com/vv/pics/samsung/...", "isDefault": false }
-    ],
-    "officialImages": [
-      "https://fdn2.gsmarena.com/vv/pics/samsung/samsung-galaxy-s26-ultra-1.jpg",
-      "https://fdn2.gsmarena.com/vv/pics/samsung/samsung-galaxy-s26-ultra-2.jpg"
-    ],
-    "picturesPageUrl": "https://www.gsmarena.com/samsung_galaxy_s26_ultra-pictures-12999.php",
-    "cameraSamples": [
+    "response": "<!DOCTYPE html>...",
+    "cookies": [
       {
-        "label": "Zoom — 1x",
-        "images": [
-          {
-            "category": "Zoom — 1x",
-            "url": "https://fdn.gsmarena.com/imgroot/reviews/26/samsung-galaxy-s26-ultra/camera/gsmarena_1101.jpg",
-            "caption": "Daylight samples, main camera (1x) - 23mm, f/1.4, ISO 64, 1/3889s (4000x3000px)"
-          },
-          {
-            "category": "Zoom — 1x",
-            "url": "https://fdn.gsmarena.com/imgroot/reviews/26/samsung-galaxy-s26-ultra/camera/gsmarena_1141.jpg",
-            "caption": "Daylight samples, main camera (1x), 50MP - 23mm, f/1.4, ISO 40, 1/2390s (8160x6120px)"
-          }
-        ]
+        "name": "NID",
+        "value": "204=QE3Ocq15XalczqjuDy52HeseG3zAZuJzID3R57...",
+        "domain": ".google.com",
+        "path": "/",
+        "expires": 1610684149.307722,
+        "size": 178,
+        "httpOnly": true,
+        "secure": true,
+        "session": false,
+        "sameSite": "None"
       },
       {
-        "label": "Night / Low Light",
-        "images": [
-          {
-            "category": "Night / Low Light",
-            "url": "https://fdn.gsmarena.com/imgroot/reviews/26/samsung-galaxy-s26-ultra/camera/gsmarena_2101.jpg",
-            "caption": "Low-light samples, main camera (1x) - 23mm, f/1.4, ISO 1000, 1/100s (4000x3000px)"
-          }
-        ]
+        "name": "1P_JAR",
+        "value": "2020-07-16-04",
+        "domain": ".google.com",
+        "path": "/",
+        "expires": 1597464949.307626,
+        "size": 19,
+        "httpOnly": false,
+        "secure": true,
+        "session": false,
+        "sameSite": "None"
       }
     ],
-    "lensDetails": [
-      { "role": "Wide (main)", "detail": "200MP, f/1.4, 23mm, 1/1.3\", OIS; 8K@30fps" },
-      { "role": "Front camera", "detail": "12 MP, f/2.2, 26mm (wide), 1/3.2\", 1.12µm, dual pixel PDAF" }
-    ]
-  }
+    "userAgent": "Windows NT 10.0; Win64; x64) AppleWebKit/5...",
+    "turnstile_token": "03AGdBq24k3lK7JH2v8uN1T5F..."
+  },
+  "status": "ok",
+  "message": "",
+  "startTimestamp": 1594872947467,
+  "endTimestamp": 1594872949617,
+  "version": "1.0.0"
 }
 ```
 
-</details>
+### + `request.post`
 
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
+This works like `request.get`, with the addition of the postData parameter. Note that `tabs_till_verify` is currently supported only for GET requests and requires one extra argument.
 
----
+| Parameter | Notes                                                                    |
+| --------- | ------------------------------------------------------------------------ |
+| postData  | Must be a string with `application/x-www-form-urlencoded`. Eg: `a=b&c=d` |
 
-## Architecture
+## Environment variables
 
-```mermaid
-graph TD
-    Client(["🌐 Client Request"])
-    Edge["⚡ Vercel Edge"]
-    Router["🔀 Fastify Router"]
-    Handler["📦 Route Handler"]
+| Name                 | Default                | Notes                                                                                                                                    |
+|----------------------| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| LOG_LEVEL            | info                   | Verbosity of the logging. Use `LOG_LEVEL=debug` for more information.                                                                    |
+| LOG_FILE             | none                   | Path to capture log to file. Example: `/config/flaresolverr.log`.                                                                         |
+| LOG_HTML             | false                  | Only for debugging. If `true` all HTML that passes through the proxy will be logged to the console in `debug` level.                     |
+| PROXY_URL            | none                   | URL for proxy. Will be overwritten by `request` or `sessions` proxy, if used. Example: `http://127.0.0.1:8080`.                          |
+| PROXY_USERNAME       | none                   | Username for proxy. Will be overwritten by `request` or `sessions` proxy, if used. Example: `testuser`.                                  |
+| PROXY_PASSWORD       | none                   | Password for proxy. Will be overwritten by `request` or `sessions` proxy, if used. Example: `testpass`.                                  |
+| CAPTCHA_SOLVER       | none                   | Captcha solving method. It is used when a captcha is encountered. See the Captcha Solvers section.                                       |
+| TZ                   | UTC                    | Timezone used in the logs and the web browser. Example: `TZ=Europe/London`.                                                              |
+| LANG                 | none                   | Language used in the web browser. Example: `LANG=en_GB`.                                                                                 |
+| HEADLESS             | true                   | Only for debugging. To run the web browser in headless mode or visible.                                                                  |
+| DISABLE_MEDIA        | false                  | To disable loading images, CSS, and other media in the web browser to save network bandwidth.                                            |
+| BROWSER_WAIT_TIMEOUT | 1                    | Seconds to wait for the web browser to reach an expected page state on each attempt. Increase it on slow hosts or slow websites.         |
+| TEST_URL             | https://www.google.com | FlareSolverr makes a request on start to make sure the web browser is working. You can change that URL if it is blocked in your country. |
+| PORT                 | 8191                   | Listening port. You don't need to change this if you are running on Docker.                                                              |
+| HOST                 | 0.0.0.0                | Listening interface. You don't need to change this if you are running on Docker.                                                         |
+| PROMETHEUS_ENABLED   | false                  | Enable Prometheus exporter. See the Prometheus section below.                                                                            |
+| PROMETHEUS_PORT      | 8192                   | Listening port for Prometheus exporter. See the Prometheus section below.                                                                |
 
-    LRU["🧠 LRU Cache\n(in-memory)\n300 entries · 30-day TTL"]
-    Redis["🔴 Redis Cache\n(Upstash)\npersistent across cold starts"]
+Environment variables are set differently depending on the operating system. Some examples:
 
-    GSMArena["📋 GSMArena\nspecs · samples\npress renders · 3D viewer"]
-    DXOMark["📷 DXOMark\nscores · sub-scores\nreview samples"]
+- Docker: Take a look at the Docker section in this document. Environment variables can be set in the `docker-compose.yml` file or in the Docker CLI command.
+- Linux: Run `export LOG_LEVEL=debug` and then run `flaresolverr` in the same shell.
+- Windows: Open `cmd.exe`, run `set LOG_LEVEL=debug` and then run `flaresolverr.exe` in the same shell.
 
-    JSON["✅ Structured JSON\ncached → returned"]
+## Prometheus exporter
 
-    Client --> Edge --> Router --> Handler
-    Handler --> LRU
-    Handler --> Redis
-    LRU -- "cache miss" --> GSMArena
-    LRU -- "cache miss" --> DXOMark
-    Redis -- "cache miss" --> GSMArena
-    Redis -- "cache miss" --> DXOMark
-    GSMArena --> JSON
-    DXOMark --> JSON
-    JSON --> LRU
-    JSON --> Redis
+The Prometheus exporter for FlareSolverr is disabled by default. It can be enabled with the environment variable `PROMETHEUS_ENABLED`. If you are using Docker make sure you expose the `PROMETHEUS_PORT`.
+
+Example metrics:
+
+```shell
+# HELP flaresolverr_request_total Total requests with result
+# TYPE flaresolverr_request_total counter
+flaresolverr_request_total{domain="nowsecure.nl",result="solved"} 1.0
+# HELP flaresolverr_request_created Total requests with result
+# TYPE flaresolverr_request_created gauge
+flaresolverr_request_created{domain="nowsecure.nl",result="solved"} 1.690141657157109e+09
+# HELP flaresolverr_request_duration Request duration in seconds
+# TYPE flaresolverr_request_duration histogram
+flaresolverr_request_duration_bucket{domain="nowsecure.nl",le="0.0"} 0.0
+flaresolverr_request_duration_bucket{domain="nowsecure.nl",le="10.0"} 1.0
+flaresolverr_request_duration_bucket{domain="nowsecure.nl",le="25.0"} 1.0
+flaresolverr_request_duration_bucket{domain="nowsecure.nl",le="50.0"} 1.0
+flaresolverr_request_duration_bucket{domain="nowsecure.nl",le="+Inf"} 1.0
+flaresolverr_request_duration_count{domain="nowsecure.nl"} 1.0
+flaresolverr_request_duration_sum{domain="nowsecure.nl"} 5.858
+# HELP flaresolverr_request_duration_created Request duration in seconds
+# TYPE flaresolverr_request_duration_created gauge
+flaresolverr_request_duration_created{domain="nowsecure.nl"} 1.6901416571570296e+09
 ```
 
-See [Cache Behavior](#cache-behavior) for a full explanation of the dual-layer strategy and the transient cache-skip rule.
+## Captcha Solvers
 
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
+> **Warning**
+> At this time none of the captcha solvers work. You can check the status in the open issues. Any help is welcome.
 
----
+Sometimes CloudFlare not only gives mathematical computations and browser tests, sometimes they also require the user to
+solve a captcha.
+If this is the case, FlareSolverr will return the error `Captcha detected but no automatic solver is configured.`
 
-## Project Structure
+FlareSolverr can be customized to solve the CAPTCHA automatically by setting the environment variable `CAPTCHA_SOLVER`
+to the file name of one of the adapters inside the `/captcha` directory.
 
-```
-├── api/
-│   └── index.ts                     # All Fastify routes + Vercel handler + dev server
-└── src/
-    ├── cache.ts                     # Redis (Upstash) + in-memory LRU with cacheGetWithSource()
-    ├── config.ts                    # Shared configuration constants
-    ├── types.ts                     # All TypeScript interfaces
-    ├── server.ts                    # Local dev entrypoint
-    ├── parser.review.ts             # (legacy) superseded by src/parser/parser.review.ts
-    └── parser/
-        ├── parser.service.ts        # search(), latest(), top-by-interest/fans
-        ├── parser.brands.ts         # getBrands() with multi-selector fallback
-        ├── parser.phone-details.ts  # getPhoneDetails() — specs, color images, press renders, 3D viewer URL
-        ├── parser.review.ts         # getReviewDetails() — hero, article images, camera samples, lens details
-        └── parser.dxomark.ts        # getDxoScores(), getDxoReview(), searchDxo(), scrapeDxoReview()
-```
+## Related projects
 
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
+- C# implementation => https://github.com/FlareSolverr/FlareSolverrSharp
 
----
-
-## Use Cases
-
-**Mobile comparison platforms**
-Power side-by-side specs + DXOMark scores + camera samples in one call. No database to maintain.
-```bash
-GET http://localhost:4000/phone?name=samsung+galaxy+s25+ultra
-GET http://localhost:4000/phone?name=google+pixel+9+pro
-```
-
-**Tech review sites**
-Embed live specs and camera benchmarks without scraping yourself.
-```bash
-GET http://localhost:4000/review/samsung_galaxy_s25_ultra-review-2631/camera-samples
-```
-
-**AI assistants & LLM tools**
-Give your model clean, structured, up-to-date smartphone knowledge via tool-calling or RAG.
-```bash
-GET http://localhost:4000/phone?name=iphone+16+pro+max   # structured JSON — ideal for LLM context
-```
-
-**Research & data analysis**
-Correlate camera hardware specs against real-world DXOMark scores across device generations.
-```bash
-GET http://localhost:4000/dxomark/review?name=oneplus+13
-```
-
-**Android apps**
-Power a device detail screen with press renders per color variant, a 3D viewer URL, and live specs.
-```bash
-GET http://localhost:4000/phone?name=oneplus+13          # colorVariants[] + picturesPageUrl + specifications{}
-```
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## Performance
-
-Typical response times under normal conditions:
-
-| Scenario | Response Time |
-|:---|:---|
-| In-memory LRU hit (`_cache: "mem"`) | < 5ms |
-| Redis hit (`_cache: "redis"`) | 10–40ms |
-| Cache miss — GSMArena only | 800ms–2s |
-| Cache miss — GSMArena + DXOMark | 2s–5s |
-
-Cache misses are one-time costs. Subsequent requests for the same device are served from `mem` or `redis` for the entire 30-day TTL window. On Vercel's serverless infrastructure, the first request after a cold start falls back to Redis if the in-memory LRU was cleared, keeping response times acceptable even after inactivity.
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## Contributing
-
-Issues and PRs are welcome. For major changes, please open an issue first to discuss what you'd like to change.
-
-**Getting set up:**
-
-```bash
-git clone https://github.com/Sanjeevu-Tarun/gsmarena-dxomark-mobile-specs-api
-cd gsmarena-dxomark-mobile-specs-api
-pnpm install
-pnpm dev
-```
-
-**Submitting a PR:**
-
-```bash
-git checkout -b feature/your-feature
-git commit -m "feat: describe your change"   # follow Conventional Commits
-git push origin feature/your-feature
-# → open a pull request against main
-```
-
-**Before pushing**, make sure all checks pass:
-
-```bash
-pnpm lint      # must pass with zero errors
-pnpm format    # auto-formats all source files
-pnpm test      # full test suite
-```
-
-**Code style:** The project uses TypeScript strict mode. Keep parser modules isolated — each source (`gsmarena`, `dxomark`) has its own `parser.*.ts` file. Avoid adding cross-source dependencies inside parsers.
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## Roadmap
-
-- [ ] OpenAPI / Swagger spec auto-generated from route schemas
-- [ ] `nocache` rate-limit guard (prevent scrape abuse on public deployments)
-- [ ] NotebookCheck integration (benchmark scores)
-- [ ] Webhook support — notify on new device detection
-- [ ] Response pagination for `/brands/:slug` on large brands
-
-Have an idea? [Open a feature request](../../issues).
-
-<div align="right"><a href="#table-of-contents">↑ back to top</a></div>
-
----
-
-## ⚠️ Disclaimer
-
-This project scrapes publicly accessible pages for personal and educational use. It is not affiliated with, endorsed by, or connected to GSMArena or DXOMark in any way. Use responsibly, respect their Terms of Service, and do not use this API to build products that commercially reproduce their content at scale.
-
----
-
-## License
-
-[MIT](./LICENSE) © 2026 — Made with ❤️ by [Sanjeevu-Tarun](https://github.com/Sanjeevu-Tarun)
-
-<!-- SEO: GSMArena API, DXOMark API, phone specs API, mobile specs API, camera score API, smartphone scraper, camera sample categorization, 200MP sample extraction, night mode samples, zoom samples API, press renders API, color variants API, Fastify TypeScript API, Vercel serverless API, open source phone database, mobile comparison API -->
