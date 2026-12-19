@@ -19,15 +19,20 @@ import { cacheGet, cacheSet } from '../cache';
 
 // ── User-Agent pool ───────────────────────────────────────────────────────────
 const USER_AGENTS: string[] = [
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_4_1) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15',
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0',
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:124.0) Gecko/20100101 Firefox/124.0',
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0',
+  // Keep ONE browser family. Mixing Firefox/Safari UAs with Chrome-style Sec-Fetch headers
+  // is an easy bot signal.
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 ];
+
+// ── Cache TTLs (seconds). Specs of a released phone never change → no TTL there.
+// Anything that lists phones DOES change (new releases) → must expire.
+// 0 (default) = cache forever, exactly like before. Set e.g. CACHE_TTL_LISTING=10800 to opt in to expiry.
+// The search fallback reads brand pages / new.php3 FRESH (uncached), so new phones are found even with forever-cache.
+const TTL_SEARCH  = parseInt(process.env.CACHE_TTL_SEARCH  || '0', 10) || undefined;
+const TTL_LISTING = parseInt(process.env.CACHE_TTL_LISTING || '0', 10) || undefined;
 
 let _uaIndex = 0;
 function pickUserAgent(): string {
@@ -58,7 +63,7 @@ function buildProxy(): AxiosRequestConfig['proxy'] {
 
 const _http: AxiosInstance = axios.create({
   httpsAgent: new https.Agent({ keepAlive: true, maxSockets: 4 }),
-  timeout: 15_000,
+  timeout: process.env.FLARESOLVERR_URL ? 8_000 : 15_000,
   proxy: buildProxy(),
 });
 
@@ -113,11 +118,11 @@ async function fetchViaFlareSolverr(url: string): Promise<string> {
  * Fetch a URL with automatic retry on transient failures / blocks.
  * Throws a descriptive error (never returns a block page as if it were data).
  */
-export async function getHtml(url: string): Promise<string> {
+export async function getHtml(url: string, maxRetries: number = MAX_RETRIES): Promise<string> {
   let lastErr: any;
   let flareTried = false;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     let retryAfterMs = 0;
     try {
       const resp = await _http.get<string>(url, {
@@ -168,7 +173,7 @@ export async function getHtml(url: string): Promise<string> {
         RETRYABLE_STATUS.has(err?.status) ||
         ['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN'].includes(err?.code);
 
-      if (!isRetryable || attempt === MAX_RETRIES) break;
+      if (!isRetryable || attempt === maxRetries) break;
 
       const delay = Math.max(retryAfterMs, BASE_DELAY_MS * Math.pow(2, attempt)) + Math.floor(Math.random() * 400);
       console.warn(`[getHtml] attempt ${attempt + 1} failed (${err?.message}), retrying in ${delay}ms`);
@@ -203,12 +208,17 @@ function toBigpicFromImgSrc(src: string, fallbackSlug: string): string {
   return slugToBigpic(fallbackSlug);
 }
 
+/** Form-style encoding (space → '+'), exactly what GSMArena's own search form submits. */
+function encQ(v: string): string {
+  return encodeURIComponent(v).replace(/%20/g, '+');
+}
+
 // ── ParserService ─────────────────────────────────────────────────────────────
 
 export class ParserService {
 
   private async _parseStatsTable(captionText: string): Promise<IPhoneListItem[]> {
-    const ck = `gsm:stats:v1:${captionText}`;
+    const ck = `gsm:stats:v2:${captionText}`;
     const cached = await cacheGet<IPhoneListItem[]>(ck);
     if (cached) return cached;
 
@@ -233,12 +243,12 @@ export class ParserService {
       }
     });
 
-    cacheSet(ck, topPhones);
+    cacheSet(ck, topPhones, TTL_LISTING);
     return topPhones;
   }
 
   async getPhonesByBrand(brandSlug: string): Promise<IPhoneListItem[]> {
-    const ck = `gsm:brand:v1:${brandSlug}`;
+    const ck = `gsm:brand:v2:${brandSlug}`;
     const cached = await cacheGet<IPhoneListItem[]>(ck);
     if (cached) return cached;
 
@@ -261,12 +271,12 @@ export class ParserService {
       }
     });
 
-    cacheSet(ck, phones);
+    cacheSet(ck, phones, TTL_LISTING);
     return phones;
   }
 
   async getLatestPhones(): Promise<IPhoneListItem[]> {
-    const ck = `gsm:latest:v1`;
+    const ck = `gsm:latest:v2`;
     const cached = await cacheGet<IPhoneListItem[]>(ck);
     if (cached) return cached;
 
@@ -289,7 +299,7 @@ export class ParserService {
       }
     });
 
-    cacheSet(ck, phones);
+    cacheSet(ck, phones, TTL_LISTING);
     return phones;
   }
 
@@ -324,6 +334,27 @@ export class ParserService {
     return phones;
   }
 
+  /** Homepage "Latest devices" strip — another fresh (uncached) source of brand-new phones. */
+  private _parseHomeLatest($: cheerio.CheerioAPI): ISearchResult[] {
+    const out: ISearchResult[] = [];
+    $('.module-latest a, .module-phones-link, .module-latest li a').each((_, el) => {
+      const href = $(el).attr('href') || '';
+      const m = href.match(/^([a-z0-9_+().%]+-\d+)\.php$/i);
+      if (!m) return;
+      const name = $(el).text().replace(/\s+/g, ' ').trim();
+      if (!name) return;
+      const rawImg = $(el).find('img').attr('src') || '';
+      out.push({
+        name,
+        slug: m[1],
+        imageUrl: rawImg ? toBigpicFromImgSrc(rawImg, m[1]) : slugToBigpic(m[1]),
+        thumbUrl: rawImg || undefined,
+        detail_url: `/${m[1]}`,
+      });
+    });
+    return out;
+  }
+
   /** GSMArena may redirect a single-match search straight to the device page. */
   private _singleDeviceFromPage($: cheerio.CheerioAPI): ISearchResult | null {
     const canonical = $('link[rel="canonical"]').attr('href') || $('meta[property="og:url"]').attr('content') || '';
@@ -334,15 +365,19 @@ export class ParserService {
     return { name: title, slug, imageUrl: slugToBigpic(slug), detail_url: `/${slug}` };
   }
 
+  // Keep '+' (Pro+ vs Pro) — stripping it made "Note 15 Pro+" and "Note 15 Pro" identical.
+  private static _norm(x: string): string {
+    return x.toLowerCase().replace(/[^a-z0-9+]/g, '');
+  }
+
   private _score(query: string, name: string): number {
-    const normalizedQuery = query.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normalizedQuery = ParserService._norm(query);
     const queryWords = query.toLowerCase().trim().split(/\s+/).filter(w => w.length > 0);
     const VARIANTS = ['ultra', 'pro', 'plus', 'mini', 'lite', 'fe', 'max', 'standard', 'turbo', 'edge'];
     const nameLower = name.toLowerCase();
-    const nameNorm = nameLower.replace(/[^a-z0-9]/g, '');
+    const nameNorm = ParserService._norm(name);
 
     if (nameNorm === normalizedQuery) return 10_000;
-    // "Apple iPhone 18 Pro Max" vs query "iphone 18 pro max" — name ends with query
     if (nameNorm.endsWith(normalizedQuery)) return 9_000;
 
     const allMatch = queryWords.every(w => nameLower.includes(w));
@@ -358,11 +393,56 @@ export class ParserService {
   }
 
   private _rank(query: string, phones: ISearchResult[]): ISearchResult[] {
-    return phones
+    const strict = phones
       .map(p => ({ p, score: this._score(query, p.name) }))
       .filter(x => x.score >= 0)
       .sort((a, b) => b.score - a.score)
       .map(x => x.p);
+    if (strict.length) return strict;
+
+    // Loose fallback: "galaxy s26 ultra 5g" should still find "Galaxy S26 Ultra".
+    // Needs >= 60% of the query words (min 2 words) to appear in the name.
+    const words = query.toLowerCase().split(/\s+/).filter(w => w.length > 1);
+    if (words.length < 2) return [];
+    const need = Math.max(2, Math.ceil(words.length * 0.6));
+    return phones
+      .map(p => ({ p, hits: words.filter(w => p.name.toLowerCase().includes(w)).length }))
+      .filter(x => x.hits >= need)
+      .sort((a, b) => b.hits - a.hits || a.p.name.length - b.p.name.length)
+      .map(x => x.p);
+  }
+
+  /**
+   * GSMArena's own autocomplete endpoint (what the site's search box uses).
+   * Tolerant of both response shapes seen in the wild: [{id,name,img}] and [[...],[...]].
+   */
+  private async _autocomplete(q: string): Promise<ISearchResult[]> {
+    const raw = await getHtml(`${baseUrl}/quicksearch-8.php?q=${encodeURIComponent(q)}`, 1);
+    let json: any;
+    try { json = JSON.parse(raw); } catch { return []; }
+    const out: ISearchResult[] = [];
+    const push = (id: any, name: any, img: any) => {
+      const slug = String(id || '').replace(/\.php$/, '').replace(/^\//, '');
+      if (!/-\d+$/.test(slug) || !name) return; // device pages end in -<id>
+      out.push({
+        name: String(name).trim(),
+        slug,
+        imageUrl: img ? toBigpicFromImgSrc(String(img), slug) : slugToBigpic(slug),
+        detail_url: `/${slug}`,
+      });
+    };
+    if (Array.isArray(json) && json.length && !Array.isArray(json[0])) {
+      for (const r of json) push(r?.id ?? r?.url, r?.name, r?.img);
+    } else if (Array.isArray(json)) {
+      // [[ids],[names],[imgs]] or [[id,name,img], ...]
+      if (json.length >= 2 && Array.isArray(json[0]) && typeof json[0][0] === 'string' && Array.isArray(json[1])) {
+        const [ids, names, imgs] = json as any[][];
+        ids.forEach((id, i) => push(id, names?.[i], imgs?.[i]));
+      } else {
+        for (const r of json) if (Array.isArray(r)) push(r[0], r[1], r[2]);
+      }
+    }
+    return out;
   }
 
   private static BRAND_ALIASES: Array<[RegExp, string]> = [
@@ -385,46 +465,76 @@ export class ParserService {
   ];
 
   async search(query: string, trace?: any[]): Promise<ISearchResult[]> {
-    const ck = `gsm:search:v2:${query.toLowerCase().trim()}`;
+    const ck = `gsm:search:v3:${query.toLowerCase().trim()}`;
     const cached = await cacheGet<ISearchResult[]>(ck);
     if (cached && cached.length) return cached;
 
     const q = query.toLowerCase().trim().replace(/\s+/g, ' ');
     const log = (o: any) => { if (trace) trace.push(o); };
 
-    // Query variants: as typed, then with the brand name prepended.
+    // "reached" = at least one GSMArena request returned a real page (not blocked / not errored).
+    // If we finish with 0 results AND never reached GSMArena, that's a BLOCK, not "no such phone".
+    let reached = false;
+    const errors: string[] = [];
+
     const variants: string[] = [q];
     for (const [re, brand] of ParserService.BRAND_ALIASES) {
-      if (re.test(q) && !q.startsWith(brand)) {
-        variants.push(`${brand} ${q}`);
-        break;
-      }
+      if (re.test(q) && !q.startsWith(brand)) { variants.push(`${brand} ${q}`); break; }
     }
 
     let result: ISearchResult[] = [];
 
-    // ── Stage 1: GSMArena search ─────────────────────────────────────────────
+    // ── Stage 1: GSMArena search pages (two different endpoints = two different rate-limit buckets) ──
+    //   quick search : results.php3?sQuickSearch=yes&sName=…
+    //   full search  : res.php3?sSearch=…            (used by phone-specs-api)
+    const endpoints = (v: string) => [
+      `${baseUrl}/results.php3?sQuickSearch=yes&sName=${encQ(v)}`,
+      `${baseUrl}/res.php3?sSearch=${encQ(v)}`,
+    ];
+    let blockedHits = 0;
+    outer:
     for (const v of variants) {
-      const url = `${baseUrl}/results.php3?sQuickSearch=yes&sName=${encodeURIComponent(v)}`;
-      try {
-        const html = await getHtml(url);
-        const $ = cheerio.load(html);
-        let phones = this._parseSearchList($);
-        let note = '';
-        if (phones.length === 0) {
-          const single = this._singleDeviceFromPage($);
-          if (single) { phones = [single]; note = 'redirected-to-device-page'; }
+      for (const url of endpoints(v)) {
+        if (blockedHits >= 2) break outer; // GSMArena is blocking us → stop burning time, go to other stages
+        try {
+          const html = await getHtml(url, 1);
+          reached = true;
+          const $ = cheerio.load(html);
+          let phones = this._parseSearchList($);
+          let note = '';
+          if (phones.length === 0) {
+            const single = this._singleDeviceFromPage($);
+            if (single) { phones = [single]; note = 'redirected-to-device-page'; }
+          }
+          result = this._rank(q, phones);
+          log({ stage: 'search', variant: v, url, htmlLength: html.length, parsed: phones.length, afterRank: result.length, note, title: $('title').text().trim().slice(0, 80) });
+          if (result.length) break outer;
+        } catch (e: any) {
+          const msg = String(e?.message || '');
+          if (/HTTP (403|429)|Blocked by bot|Still blocked/.test(msg)) blockedHits++;
+          errors.push(`search: ${msg}`);
+          log({ stage: 'search', variant: v, url, error: msg });
         }
-        result = this._rank(q, phones);
-        log({ stage: 'search', variant: v, url, htmlLength: html.length, parsed: phones.length, afterRank: result.length, note, title: $('title').text().trim().slice(0, 80) });
-        if (result.length) break;
-      } catch (e: any) {
-        log({ stage: 'search', variant: v, url, error: e?.message });
-        // network/block error on search: still try the brand fallback below
       }
     }
 
-    // ── Stage 2: brand listing fallback ──────────────────────────────────────
+    // ── Stage 2: autocomplete JSON (different endpoint, often not rate-limited like results.php3) ──
+    if (result.length === 0) {
+      for (const v of variants) {
+        try {
+          const phones = await this._autocomplete(v);
+          reached = true;
+          result = this._rank(q, phones);
+          log({ stage: 'autocomplete', variant: v, parsed: phones.length, afterRank: result.length });
+          if (result.length) break;
+        } catch (e: any) {
+          errors.push(`autocomplete: ${e?.message}`);
+          log({ stage: 'autocomplete', variant: v, error: e?.message });
+        }
+      }
+    }
+
+    // ── Stage 3: FRESH listings (brand pages 1-2 + /new.php3). No cache: this is where new phones live. ──
     if (result.length === 0) {
       try {
         const { getBrands } = await import('./parser.brands');
@@ -435,32 +545,52 @@ export class ParserService {
         }
         if (!wanted) wanted = q.split(' ')[0];
         const brandKey = Object.keys(brands).find(b => b.toLowerCase() === wanted);
-        log({ stage: 'brand-fallback', wanted, brandFound: brandKey || null, brandCount: Object.keys(brands).length });
+        const pool: ISearchResult[] = [];
+
         if (brandKey) {
           const slug = brands[brandKey].brand_slug;
-          const pages: ISearchResult[] = [];
-          const first = await this.getPhonesByBrand(slug);
-          pages.push(...first);
-          result = this._rank(q, pages);
-          // brand pages are paginated; newest phones are on page 1, but try page 2 if nothing matched
-          if (result.length === 0) {
-            const m = slug.match(/^(.+)-(\d+)$/);
-            if (m) {
-              try {
-                const html2 = await getHtml(`${baseUrl}/${m[1]}-f-${m[2]}-0-p2.php`);
-                const $2 = cheerio.load(html2);
-                result = this._rank(q, this._parseSearchList($2));
-              } catch { /* ignore */ }
-            }
+          const m = slug.match(/^(.+)-(\d+)$/);
+          const pageUrls = [`${baseUrl}/${slug}.php`];
+          if (m) for (const n of [2, 3]) pageUrls.push(`${baseUrl}/${m[1]}-f-${m[2]}-0-p${n}.php`);
+          for (const u of pageUrls) {
+            try {
+              const html = await getHtml(u);
+              reached = true;
+              pool.push(...this._parseSearchList(cheerio.load(html)));
+              result = this._rank(q, pool);
+              if (result.length) break;
+            } catch (e: any) { errors.push(`brand-page: ${e?.message}`); }
           }
-          log({ stage: 'brand-fallback', slug, phonesOnPage: first.length, afterRank: result.length });
         }
+        if (result.length === 0) {
+          try {
+            const html = await getHtml(`${baseUrl}/`, 1);
+            reached = true;
+            pool.push(...this._parseHomeLatest(cheerio.load(html)));
+            result = this._rank(q, pool);
+          } catch (e: any) { errors.push(`home-latest: ${e?.message}`); }
+        }
+        if (result.length === 0) {
+          try {
+            const html = await getHtml(`${baseUrl}/new.php3`);
+            reached = true;
+            pool.push(...this._parseSearchList(cheerio.load(html)));
+            result = this._rank(q, pool);
+          } catch (e: any) { errors.push(`latest: ${e?.message}`); }
+        }
+        log({ stage: 'fresh-listings', wanted, brandFound: brandKey || null, pool: pool.length, afterRank: result.length });
       } catch (e: any) {
-        log({ stage: 'brand-fallback', error: e?.message });
+        errors.push(`brands: ${e?.message}`);
+        log({ stage: 'fresh-listings', error: e?.message });
       }
     }
 
-    cacheSet(ck, result); // cacheSet ignores empty arrays
+    if (result.length === 0 && !reached) {
+      // Don't let a block masquerade as "phone not found".
+      throw new Error(`GSMArena unreachable or blocking this server (${errors[0] || 'unknown'}). Set FLARESOLVERR_URL / SCRAPER_PROXY_URL.`);
+    }
+
+    cacheSet(ck, result, TTL_SEARCH); // cacheSet ignores empty arrays
     return result;
   }
 }
